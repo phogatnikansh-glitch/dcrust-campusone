@@ -24,7 +24,7 @@ const grades = [['A+',10],['A',9],['B+',8],['A',9],['B+',8],['A',9]];
 (async()=>{
  const c=await pool.connect();
  try {
-  await c.query('BEGIN'); await c.query(fs.readFileSync('schema.sql','utf8'));
+  await c.query('BEGIN'); await c.query(fs.readFileSync('schema.sql','utf8'));await c.query('ALTER TABLE results DROP CONSTRAINT IF EXISTS results_subject_code_key');
   const teacherIds=[];
   for(const t of teachers){let q=await c.query('INSERT INTO teachers(full_name,designation,email,office,office_hours) VALUES($1,$2,$3,$4,$5) ON CONFLICT(full_name) DO UPDATE SET designation=EXCLUDED.designation,email=EXCLUDED.email,office=EXCLUDED.office,office_hours=EXCLUDED.office_hours RETURNING id',[...t]);if(!q.rowCount)q=await c.query('SELECT id FROM teachers WHERE full_name=$1',[t[0]]);teacherIds.push(q.rows[0].id)}
   const subjectIds=[];
