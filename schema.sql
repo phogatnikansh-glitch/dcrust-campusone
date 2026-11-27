@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS results (
   student_id BIGINT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
   semester INTEGER NOT NULL,
   subject_name TEXT NOT NULL,
-  subject_code TEXT NOT NULL UNIQUE,
+  subject_code TEXT NOT NULL,
   credits INTEGER NOT NULL,
   grade TEXT NOT NULL,
   grade_points INTEGER NOT NULL,

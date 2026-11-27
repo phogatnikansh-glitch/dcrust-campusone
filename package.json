@@ -2,7 +2,7 @@
   "name": "dcrust-campusone",
   "version": "2.0.0",
   "private": true,
-  "scripts": { "start": "node server.js", "seed": "node seed.js" },
+  "scripts": { "start": "node seed.js --if-missing && node server.js", "seed": "node seed.js" },
   "engines": { "node": ">=20" },
   "dependencies": {
     "bcryptjs": "^2.4.3",
