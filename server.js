@@ -32,6 +32,17 @@ function requireAuth(req, res, next) {
   if (!req.session.studentId) return res.status(401).json({ error: 'Please sign in again.' });
   next();
 }
+const sgpaOf = rows => rows.length ? (rows.reduce((n,x)=>n + Number(x.credits)*Number(x.grade_points),0) / rows.reduce((n,x)=>n + Number(x.credits),0)).toFixed(2) : '—';
+// Results for semesters 1-6 (completed) grouped per semester with a computed SGPA. Read-only.
+async function getSemesterResults(client, studentId, onlySemester) {
+  const q = await client.query('SELECT semester, subject_name, subject_code, credits, grade, grade_points FROM results WHERE student_id=$1 AND semester BETWEEN 1 AND 6 AND ($2::int IS NULL OR semester=$2) ORDER BY semester, subject_name', [studentId, onlySemester || null]);
+  const by = new Map();
+  for (const x of q.rows) { if (!by.has(x.semester)) by.set(x.semester, []); by.get(x.semester).push(x); }
+  return [...by.entries()].map(([semester, rows]) => ({
+    semester, sgpa: sgpaOf(rows), credits: rows.reduce((n,x)=>n + Number(x.credits),0),
+    subjects: rows.map(x => [x.subject_name, x.subject_code, x.credits, x.grade, x.grade_points])
+  }));
+}
 async function getStudent(client, studentId) {
   const st = await client.query('SELECT id, login_id, roll_number, full_name, branch, cgpa, sgpa, credits, fee_due_paise FROM students WHERE id=$1', [studentId]);
   if (!st.rowCount) return null;
@@ -50,7 +61,8 @@ async function getStudent(client, studentId) {
     grades: grades.rows.map(x => [x.subject_name, x.subject_code, x.credits, x.grade, x.grade_points]),
     paymentHistory: history.rows.map(x => ({ date: x.date, ref: x.ref, amount: Number(x.amount_paise) / 100 })),
     sem6Results: sem6.rows.map(x => [x.subject_name, x.subject_code, x.credits, x.grade, x.grade_points]),
-    sem6Sgpa: sem6.rows.length ? (sem6.rows.reduce((n,x)=>n + Number(x.credits)*Number(x.grade_points),0) / sem6.rows.reduce((n,x)=>n + Number(x.credits),0)).toFixed(2) : '—',
+    sem6Sgpa: sgpaOf(sem6.rows),
+    semesterResults: await getSemesterResults(client, studentId),
     subjects: subj.rows.map(x => [x.subject_name, x.subject_code, x.credits, x.teacher_name]),
     faculty: teach.rows.map(x => ({ name:x.full_name, role:x.designation, subject:(subj.rows.find(y=>y.teacher_name===x.full_name)||{}).subject_name||'Faculty', email:x.email, office:x.office, hours:x.office_hours }))
   };
@@ -75,6 +87,19 @@ app.post('/api/login', limiter, async (req, res) => {
 app.get('/api/me', requireAuth, async (req, res) => {
   try { const student = await getStudent(pool, req.session.studentId); if (!student) return res.status(401).json({ error: 'Account not found.' }); res.json({ student }); }
   catch (e) { console.error(e); res.status(500).json({ error: 'Could not load student record.' }); }
+});
+app.get('/api/results', requireAuth, async (req, res) => {
+  try { res.json({ semesters: await getSemesterResults(pool, req.session.studentId) }); }
+  catch (e) { console.error(e); res.status(500).json({ error: 'Could not load results.' }); }
+});
+app.get('/api/results/:semester', requireAuth, async (req, res) => {
+  try {
+    const sem = Number(req.params.semester);
+    if (!Number.isInteger(sem) || sem < 1 || sem > 6) return res.status(400).json({ error: 'Semester must be between 1 and 6.' });
+    const [result] = await getSemesterResults(pool, req.session.studentId, sem);
+    if (!result) return res.status(404).json({ error: 'No result found for this semester.' });
+    res.json(result);
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not load results.' }); }
 });
 app.post('/api/logout', (req, res) => req.session.destroy(() => { res.clearCookie('campusone.sid'); res.json({ ok: true }); }));
 

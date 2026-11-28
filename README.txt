@@ -11,7 +11,7 @@ FEATURES
 - PostgreSQL database for students, teachers, subjects, attendance, results,
   fee balances and payment records.
 - Passwords stored as bcrypt hashes; login sessions stored in PostgreSQL.
-- Semester 6 results loaded from PostgreSQL.
+- Semester 1-6 sample results (subject-wise grades, credits, SGPA) plus the current semester, loaded from PostgreSQL. Missing sample rows are backfilled on every start (insert-only, never duplicated).
 - Faculty names and details attached to attendance subjects.
 - Razorpay TEST Checkout order creation and server-side signature + captured
   payment verification. Verified payments update the sample fee balance and

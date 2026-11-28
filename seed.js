@@ -21,12 +21,38 @@ const teachers = [
 const subjects = [['Major Project','ECE401',6],['Wireless Communication','ECE402',4],['VLSI Design','ECE403',4],['Digital Signal Processing','ECE404',4],['Professional Elective','ECE405',3]];
 const sem6 = [['Digital Communication','ECE306',4],['Microprocessors & Microcontrollers','ECE307',4],['Antenna & Wave Propagation','ECE308',4],['Control Systems','ECE309',4],['Communication Lab','ECE310',2],['Open Elective','OE306',3]];
 const grades = [['A+',10],['A',9],['B+',8],['A',9],['B+',8],['A',9]];
+// Fictional sample result records for semesters 1-5 (semester 6 is seeded below). Not official DCRUST data.
+const pastSemesters = {
+ 1:[['Engineering Mathematics I','MAT101',4],['Engineering Physics','PHY101',4],['Programming for Problem Solving','CSE101',3],['Basic Electrical Engineering','EEE101',3],['Engineering Graphics','MEC101',2],['Physics Lab','PHY102',1],['Workshop Practice','MEC102',2]],
+ 2:[['Engineering Mathematics II','MAT201',4],['Engineering Chemistry','CHE201',4],['Basic Electronics','ECE201',3],['Data Structures','CSE201',3],['Communication Skills','HUM201',2],['Chemistry Lab','CHE202',1],['Electronics Lab','ECE202',1]],
+ 3:[['Network Analysis','ECE301',4],['Analog Electronics','ECE302',4],['Digital Electronics','ECE303',4],['Signals & Systems','ECE304',4],['Probability & Statistics','MAT301',3],['Analog Electronics Lab','ECE305',1]],
+ 4:[['Electromagnetic Theory','ECE411',4],['Analog Communication','ECE412',4],['Linear Integrated Circuits','ECE413',4],['Computer Organization','CSE401',3],['Environmental Science','HUM401',2],['Communication Systems Lab','ECE414',1]],
+ 5:[['Digital Signal Processing Basics','ECE501',4],['Microwave Engineering','ECE502',4],['Embedded Systems','ECE503',4],['VLSI Fundamentals','ECE504',3],['Professional Elective I','PE501',3],['Embedded Systems Lab','ECE505',1]]
+};
+// Idempotent: only inserts missing rows, never updates or deletes existing results.
+async function backfillResults(c){
+ await c.query('ALTER TABLE results DROP CONSTRAINT IF EXISTS results_subject_code_key');
+ let added=0;
+ for(let si=0;si<students.length;si++){
+  const q=await c.query('SELECT id FROM students WHERE login_id=$1',[students[si][0]]);
+  if(!q.rowCount) continue;
+  const sid=q.rows[0].id;
+  for(const [sem,list] of Object.entries(pastSemesters)) for(let j=0;j<list.length;j++){
+   const g=grades[(j+si+Number(sem))%grades.length];
+   const r=await c.query('INSERT INTO results(student_id,semester,subject_name,subject_code,credits,grade,grade_points) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(student_id,semester,subject_code) DO NOTHING',[sid,Number(sem),...list[j],...g]);
+   added+=r.rowCount;
+  }
+  // Semester 6 sample rows too, in case an older database is missing any (existing rows untouched).
+  for(let j=0;j<sem6.length;j++){const g=grades[(j+si)%grades.length];const r=await c.query('INSERT INTO results(student_id,semester,subject_name,subject_code,credits,grade,grade_points) VALUES($1,6,$2,$3,$4,$5,$6) ON CONFLICT(student_id,semester,subject_code) DO NOTHING',[sid,...sem6[j],...g]);added+=r.rowCount}
+ }
+ return added;
+}
 (async()=>{
  const c=await pool.connect();
  try {
   if(process.argv.includes('--if-missing')){
    const t=await c.query("SELECT to_regclass('public.students') AS t");
-   if(t.rows[0].t){const n=await c.query('SELECT count(*)::int AS n FROM students');if(n.rows[0].n>0){console.log('Database already initialized ('+n.rows[0].n+' students); skipping seed.');return}}
+   if(t.rows[0].t){const n=await c.query('SELECT count(*)::int AS n FROM students');if(n.rows[0].n>0){console.log('Database already initialized ('+n.rows[0].n+' students); skipping seed.');await c.query('BEGIN');const added=await backfillResults(c);await c.query('COMMIT');console.log('Sample results backfill (semesters 1-6): '+added+' rows added.');return}}
   }
   await c.query('BEGIN'); await c.query(fs.readFileSync('schema.sql','utf8'));await c.query('ALTER TABLE results DROP CONSTRAINT IF EXISTS results_subject_code_key');
   const teacherIds=[];
@@ -42,6 +68,7 @@ const grades = [['A+',10],['A',9],['B+',8],['A',9],['B+',8],['A',9]];
    const currentGrades=[['Major Project','ECE401',6,'A+',10],['Wireless Communication','ECE402',4,'A',9],['VLSI Design','ECE403',4,'A',9],['Digital Signal Processing','ECE404',4,'B+',8],['Professional Elective','ECE405',3,'A',9]];
    for(const g of currentGrades) await c.query('INSERT INTO results(student_id,semester,subject_name,subject_code,credits,grade,grade_points) VALUES($1,7,$2,$3,$4,$5,$6) ON CONFLICT(student_id,semester,subject_code) DO NOTHING',[sid,...g]);
   }
+  await backfillResults(c);
   await c.query('COMMIT'); console.log('Database schema and six sample accounts seeded.');
  }catch(e){await c.query('ROLLBACK');console.error(e);process.exitCode=1}finally{c.release();await pool.end()}
 })();
