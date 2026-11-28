@@ -88,6 +88,27 @@ app.get('/api/me', requireAuth, async (req, res) => {
   try { const student = await getStudent(pool, req.session.studentId); if (!student) return res.status(401).json({ error: 'Account not found.' }); res.json({ student }); }
   catch (e) { console.error(e); res.status(500).json({ error: 'Could not load student record.' }); }
 });
+app.post('/api/change-password', requireAuth, limiter, async (req, res) => {
+  try {
+    const { currentPassword, newPassword, confirmPassword } = req.body || {};
+    if (![currentPassword, newPassword, confirmPassword].every(v => typeof v === 'string' && v.length > 0))
+      return res.status(400).json({ error: 'Complete all password fields.' });
+    if (newPassword.length < 8 || newPassword.length > 72)
+      return res.status(400).json({ error: 'New password must be between 8 and 72 characters.' });
+    if (newPassword !== confirmPassword)
+      return res.status(400).json({ error: 'New password and confirmation do not match.' });
+    if (newPassword === currentPassword)
+      return res.status(400).json({ error: 'Choose a password different from your current password.' });
+    const q = await pool.query('SELECT password_hash FROM students WHERE id=$1 AND is_active=true', [req.session.studentId]);
+    if (!q.rowCount) return res.status(401).json({ error: 'Student account not found.' });
+    if (!(await bcrypt.compare(currentPassword, q.rows[0].password_hash)))
+      return res.status(400).json({ error: 'Your current password is incorrect.' });
+    const hash = await bcrypt.hash(newPassword, 12);
+    await pool.query('UPDATE students SET password_hash=$1 WHERE id=$2 AND is_active=true', [hash, req.session.studentId]);
+    res.json({ ok: true, message: 'Password changed successfully.' });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not change password. Please try again.' }); }
+});
+
 app.get('/api/results', requireAuth, async (req, res) => {
   try { res.json({ semesters: await getSemesterResults(pool, req.session.studentId) }); }
   catch (e) { console.error(e); res.status(500).json({ error: 'Could not load results.' }); }
